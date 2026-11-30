@@ -4,10 +4,17 @@ import datetime
 import json
 import os
 import re
+import subprocess
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+LAUNCHER = 'waterfox-portable-win64.exe'
+SIGNATURE = LAUNCHER + '.sig'
+# The launcher embeds this key and installs only a self-update signed with its private half.
+PUBLIC_KEY = Path(__file__).resolve().parents[2] / 'launcher-signing-key.pub'
 
 
 def version(value):
@@ -90,6 +97,46 @@ def output(values):
             stream.write(f'{key}={value}\n')
 
 
+def signed_message(proof):
+    """Bind the launcher to its release tag, so an older signed launcher cannot be offered as newer."""
+    if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+-[0-9]+', proof['tag']):
+        raise ValueError('Invalid release tag')
+    return (proof['tag'] + ' ' + proof['hashes'][LAUNCHER]).encode()
+
+
+def verify_signature(proof, signature, message_bytes=None):
+    with tempfile.TemporaryDirectory() as folder:
+        message, raw = Path(folder, 'message'), Path(folder, 'signature')
+        message.write_bytes(message_bytes or signed_message(proof))
+        try:
+            raw.write_bytes(base64.b64decode(signature.strip(), validate=True))
+            subprocess.run(['openssl', 'pkeyutl', '-verify', '-pubin', '-inkey', str(PUBLIC_KEY), '-rawin',
+                            '-in', str(message), '-sigfile', str(raw)], check=True)
+        except (ValueError, subprocess.CalledProcessError):
+            raise ValueError('Launcher signature does not match') from None
+
+
+def sign():
+    """Sign this run's verified launcher. The job holds the key and no write access.
+
+    Only a release candidate gets a launcher signature. Any other run signs a fixed text,
+    which proves that the key still matches without signing a build that is never released.
+    """
+    proof = json.loads(Path('verified/verification.json').read_text())
+    validate_proof(proof, proof.get('sha'), proof.get('tag'), proof.get('browser'))
+    text = signed_message(proof) if os.environ.get('CANDIDATE') == 'true' else b'key self-test'
+    with tempfile.TemporaryDirectory() as folder:
+        key, message, raw = Path(folder, 'key'), Path(folder, 'message'), Path(folder, 'signature')
+        key.write_text(os.environ['LAUNCHER_SIGNING_KEY'].strip() + '\n')
+        message.write_bytes(text)
+        subprocess.run(['openssl', 'pkeyutl', '-sign', '-inkey', str(key), '-rawin',
+                        '-in', str(message), '-out', str(raw)], check=True)
+        signature = base64.b64encode(raw.read_bytes()).decode()
+    verify_signature(proof, signature, text)
+    Path('signature').mkdir()
+    Path('signature', SIGNATURE).write_text(signature + '\n')
+
+
 def prepare():
     repo = os.environ['GITHUB_REPOSITORY']
     base = os.environ['GITHUB_SHA']
@@ -139,9 +186,7 @@ def prepare():
         raise ValueError('Candidate branch already exists; inspect the previous run')
     commit = api(f'repos/{repo}/git/commits/{base}')
     changelog = Path('CHANGELOG.md').read_text(encoding='utf-8')
-    entry = (f'## {tag} ({datetime.date.today().isoformat()})\n\n'
-             f'* {marker}. Launcher code and privacy defaults are unchanged.\n\n')
-    changelog = changelog.replace('# Changelog\n\n', '# Changelog\n\n' + entry, 1)
+    changelog = release_changelog(changelog, tag, marker)
     tree = api(f'repos/{repo}/git/trees', {'base_tree': commit['tree']['sha'], 'tree': [
         {'path': 'build.properties', 'mode': '100644', 'type': 'blob', 'content': updated},
         {'path': 'CHANGELOG.md', 'mode': '100644', 'type': 'blob', 'content': changelog}]})
@@ -150,6 +195,14 @@ def prepare():
     api(f'repos/{repo}/git/refs', {'ref': f'refs/heads/{branch}', 'sha': candidate['sha']})
     output(dict(build='true', changed='true', sha=candidate['sha'], base=base,
                 tag=tag, browser=latest, branch=branch))
+
+
+def release_changelog(changelog, tag, marker):
+    """Add the release entry. Changes waiting under "Unreleased" ship with this release."""
+    heading = f'# Changelog\n\n## {tag} ({datetime.date.today().isoformat()})\n\n* {marker}.'
+    if changelog.startswith('# Changelog\n\n## Unreleased\n\n'):
+        return changelog.replace('# Changelog\n\n## Unreleased\n', heading, 1)
+    return changelog.replace('# Changelog\n\n', heading + ' Launcher code and privacy defaults are unchanged.\n\n', 1)
 
 
 def draft():
@@ -178,6 +231,8 @@ def draft():
     proof = json.loads(Path('verified/verification.json').read_text())
     validate_proof(proof, sha, tag, browser)
     files = Path('release')
+    signature = Path('signature', SIGNATURE)
+    verify_signature(proof, signature.read_text())
     import hashlib
     if {p.name for p in files.iterdir()} != set(proof['hashes']):
         raise ValueError('Unexpected release files')
@@ -192,8 +247,7 @@ def draft():
              'Merged and published only after all required validation stages pass.\n')
     # gh creates a draft and uploads the exact files verified above. Never clobber assets.
     Path('release-notes.md').write_text(notes, encoding='utf-8')
-    import subprocess
-    subprocess.run(['gh', 'release', 'create', tag, *map(str, sorted(files.iterdir())),
+    subprocess.run(['gh', 'release', 'create', tag, *map(str, sorted(files.iterdir())), str(signature),
         '--repo', repo, '--target', sha, '--title', tag, '--draft',
         '--notes-file', 'release-notes.md'], check=True)
 
@@ -210,8 +264,7 @@ def validate_proof(proof, sha, tag, browser):
     if proof.get('sha') != sha or proof.get('tag') != tag or proof.get('browser') != browser:
         raise ValueError('Verification belongs to another candidate')
     expected = {'checksums.txt', f'WaterfoxSetup-{browser}.exe',
-                f'waterfox-portable-win64-{tag}-setup.exe', f'waterfox-portable-win64-{tag}.7z',
-                'waterfox-portable-win64.exe'}
+                f'waterfox-portable-win64-{tag}-setup.exe', f'waterfox-portable-win64-{tag}.7z', LAUNCHER}
     if set(proof.get('hashes', {})) != expected or any(not re.fullmatch(r'[a-f0-9]{64}', value) for value in proof['hashes'].values()):
         raise ValueError('Invalid verification file manifest')
 
@@ -278,11 +331,10 @@ def publish():
     if run['conclusion'] not in ('success', 'failure'):
         raise ValueError('Originating run must have finished')
     jobs = api(f'repos/{repo}/actions/runs/{run_id}/jobs?per_page=100')['jobs']
-    for name in ('test', 'prepare', 'build / build', 'build / release', 'verify'):
+    for name in ('test', 'prepare', 'build / build', 'build / release', 'verify', 'sign'):
         matching = [job for job in jobs if job['name'] == name]
         if not matching or any(job['conclusion'] != 'success' for job in matching):
             raise ValueError(f'Required validation stage did not succeed: {name}')
-    import subprocess
     subprocess.run(['gh', 'run', 'download', run_id, '--repo', repo,
                     '--name', 'verified-waterfox', '--dir', 'verified'], check=True)
     proof = json.loads(Path('verified/verification.json').read_text())
@@ -304,11 +356,13 @@ def publish():
     release = matching[0]
     if release['draft'] is not True or release['target_commitish'] != proof['sha']:
         raise ValueError('Not the verified draft release')
-    if {asset['name'] for asset in release['assets']} != set(proof['hashes']):
+    if {asset['name'] for asset in release['assets']} != set(proof['hashes']) | {SIGNATURE}:
         raise ValueError('Release asset set changed')
     for asset in release['assets']:
-        if asset['state'] != 'uploaded' or asset.get('digest') != 'sha256:' + proof['hashes'][asset['name']]:
+        if asset['state'] != 'uploaded' or asset['name'] != SIGNATURE and asset.get('digest') != 'sha256:' + proof['hashes'][asset['name']]:
             raise ValueError('Release asset digest changed')
+    subprocess.run(['gh', 'release', 'download', tag, '--repo', repo, '--pattern', SIGNATURE, '--dir', 'signature'], check=True)
+    verify_signature(proof, Path('signature', SIGNATURE).read_text())
     existing_tag = optional_ref(repo, 'tags/' + tag)
     if existing_tag and (existing_tag['object']['type'] != 'commit' or existing_tag['object']['sha'] != proof['sha']):
         raise ValueError('Existing tag does not identify the verified candidate')
@@ -331,4 +385,4 @@ def publish():
 
 if __name__ == '__main__':
     import sys
-    {'prepare': prepare, 'propose': propose, 'publish': publish}[sys.argv[1]]()
+    {'prepare': prepare, 'sign': sign, 'propose': propose, 'publish': publish}[sys.argv[1]]()

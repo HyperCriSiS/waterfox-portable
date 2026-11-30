@@ -113,8 +113,37 @@ jobs:
           path: verified/verification.json
           if-no-files-found: error
 
-  propose:
+  sign:
     needs: [test, prepare, build, verify]
+    # The environment releases the signing key to master only, so a changed script on
+    # another branch can never sign.
+    if: ${{ !cancelled() && needs.verify.result == 'success' && github.event_name != 'pull_request' && github.ref == 'refs/heads/master' }}
+    runs-on: ubuntu-latest
+    environment: launcher-signing
+    permissions:
+      contents: read # required to read the signing script and the public key
+      actions: read # required to download this run's verification proof
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download this run's verification proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name verified-waterfox --dir verified
+      - name: Sign the verified launcher
+        env:
+          LAUNCHER_SIGNING_KEY: ${{ secrets.LAUNCHER_SIGNING_KEY }}
+          CANDIDATE: ${{ needs.prepare.outputs.changed }}
+        run: python3 .github/scripts/waterfox_update.py sign
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: launcher-signature
+          path: signature/waterfox-portable-win64.exe.sig
+          if-no-files-found: error
+
+  propose:
+    needs: [test, prepare, build, verify, sign]
     if: needs.prepare.outputs.changed == 'true' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
@@ -133,6 +162,7 @@ jobs:
         run: |
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name waterfox-portable --dir release
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name verified-waterfox --dir verified
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name launcher-signature --dir signature
       - name: Stage the verified draft and open the candidate PR
         env:
           GH_TOKEN: ${{ github.token }}

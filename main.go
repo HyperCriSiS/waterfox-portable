@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html/template"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/portapps/portapps/v3/pkg/registry"
 	"github.com/portapps/portapps/v3/pkg/shortcut"
 	"github.com/portapps/portapps/v3/pkg/win"
+	"github.com/portapps/waterfox-portable/internal/selfupdate"
 )
 
 //go:embed res/Waterfox.lnk
@@ -56,6 +58,28 @@ func main() {
 	profileFolder := filepath.Join(app.DataPath, "profile", cfg.Profile)
 	if err := os.MkdirAll(profileFolder, os.ModePerm); err != nil {
 		log.Fatal().Err(err).Msg("Cannot create profile directory.")
+	}
+
+	// A launcher that replaced itself starts its successor last, after the mutex
+	// is released. The previous executable is removed at a later start, once it
+	// no longer runs.
+	relaunch := false
+	if exe, err := os.Executable(); err == nil {
+		os.Remove(exe + ".old")
+		defer func() {
+			if !relaunch {
+				return
+			}
+			if err := exec.Command(exe).Start(); err != nil {
+				log.Error().Err(err).Msg("Cannot start the new launcher")
+				if err := selfupdate.Rollback(exe); err != nil {
+					log.Error().Err(err).Msg("Cannot restore the previous launcher")
+				}
+				win.MsgBox(fmt.Sprintf("%s portable", app.Name),
+					"The new launcher could not be started. Start Waterfox portable again.",
+					win.MsgBoxBtnOk|win.MsgBoxIconError)
+			}
+		}()
 	}
 
 	app.Process = filepath.Join(app.AppPath, "waterfox.exe")
@@ -200,7 +224,11 @@ pref("browser.startup.homepage_override.mstone", "ignore");
 		}
 	}()
 
-	page := notifyLauncherUpdate()
+	page, restart := notifyLauncherUpdate()
+	if restart {
+		relaunch = true
+		return
+	}
 
 	defer app.Close()
 	app.Launch(append(os.Args[1:], page...))
