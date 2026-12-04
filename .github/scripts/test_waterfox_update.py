@@ -184,6 +184,11 @@ class UpdateTests(unittest.TestCase):
             # Never twice, and never over a file that is already there.
             with self.assertRaisesRegex(ValueError, 'Unexpected launcher artifact'):
                 update.rename(folder)
+            # Only the line of the launcher itself counts.
+            (folder / update.LAUNCHER).rename(folder / update.BUILT)
+            (folder / 'checksums.txt').write_bytes(b'bb  waterfox-portable-win64.exe.sig' + end)
+            with self.assertRaisesRegex(ValueError, 'Unexpected launcher artifact'):
+                update.rename(folder)
 
     def publish_fixture(self, state='merged', mutate=None, raises=None):
         sha, tag, browser = 'c' * 40, '1.0.1-3', '6.7.7'

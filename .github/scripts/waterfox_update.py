@@ -125,12 +125,12 @@ def rename(folder):
     Verification and staging both start from the build artifact and change the same bytes,
     so the verified hashes describe exactly what is published.
     """
-    entry = b'  ' + BUILT.encode()
+    entry = re.compile(b'  ' + re.escape(BUILT.encode()) + b'(?=\r?$)', re.MULTILINE)
     listed = (folder / 'checksums.txt').read_bytes()
-    if not (folder / BUILT).is_file() or (folder / LAUNCHER).exists() or listed.count(entry) != 1:
+    if not (folder / BUILT).is_file() or (folder / LAUNCHER).exists() or len(entry.findall(listed)) != 1:
         raise ValueError('Unexpected launcher artifact')
     (folder / BUILT).rename(folder / LAUNCHER)
-    (folder / 'checksums.txt').write_bytes(listed.replace(entry, b'  ' + LAUNCHER.encode()))
+    (folder / 'checksums.txt').write_bytes(entry.sub(b'  ' + LAUNCHER.encode(), listed))
 
 
 def sign():

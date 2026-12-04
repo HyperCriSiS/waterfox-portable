@@ -186,7 +186,10 @@ func notifyLauncherUpdate() (page []string, restart bool) {
 	if exe, err := os.Executable(); err == nil {
 		name = filepath.Base(exe)
 	}
-	manual := fmt.Sprintf("download waterfox-portable.exe from the release page, close Waterfox and replace %s with it. Keep your app and data folders.", name)
+	manual := "download waterfox-portable.exe from the release page, close Waterfox and replace the launcher with it. Keep your app and data folders."
+	if !strings.EqualFold(name, "waterfox-portable.exe") {
+		manual = fmt.Sprintf("download waterfox-portable.exe from the release page, close Waterfox, rename the file to %s and replace the launcher with it. Keep your app and data folders.", name)
+	}
 	question := available + "To update, " + manual + "\n\nOpen the release page?\n\nNo skips this version."
 	// On Cancel today's check is forgotten, so the next start asks again.
 	decide := func(text string) bool {
