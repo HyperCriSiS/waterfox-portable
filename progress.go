@@ -77,7 +77,12 @@ func (p *progress) update(done, total int64) bool {
 			p.line(2, fmt.Sprintf("%.1f MB, %.1f MB/s", float64(done)/mb, speed))
 		}
 	}
-	return p.call(progressCanceled) == 0
+	return !p.canceled()
+}
+
+// canceled reports whether the user pressed the cancel button.
+func (p *progress) canceled() bool {
+	return uint32(p.call(progressCanceled)) != 0
 }
 
 func (p *progress) close() {

@@ -112,7 +112,11 @@ func updateLauncher(tag string) error {
 	exe, err := selfupdate.Download(address, 64<<20, window.update)
 	var signature []byte
 	if err == nil {
-		signature, err = selfupdate.Download(address+".sig", 1024, func(int64, int64) bool { return true })
+		signature, err = selfupdate.Download(address+".sig", 1024, func(int64, int64) bool { return !window.canceled() })
+	}
+	// The last moment to cancel: after it the window is gone.
+	if err == nil && window.canceled() {
+		err = selfupdate.ErrCanceled
 	}
 	window.close()
 	if err != nil {

@@ -16,6 +16,8 @@ func TestDownload(t *testing.T) {
 		case "/file":
 			w.Header().Set("Content-Length", "200000")
 			w.Write([]byte(strings.Repeat("x", 200000)))
+		case "/late":
+			time.Sleep(2 * time.Second)
 		case "/stalled":
 			w.Write([]byte("start"))
 			w.(http.Flusher).Flush()
@@ -41,9 +43,15 @@ func TestDownload(t *testing.T) {
 		t.Errorf("cancel returned %v", err)
 	}
 
+	// A cancel is noticed before anything arrived.
+	started := time.Now()
+	if _, err := Download(server.URL+"/late", 1000, func(int64, int64) bool { return false }); !errors.Is(err, ErrCanceled) || time.Since(started) > time.Second {
+		t.Errorf("early cancel returned %v after %s", err, time.Since(started))
+	}
+
 	stall = 200 * time.Millisecond
 	defer func() { stall = 30 * time.Second }()
-	started := time.Now()
+	started = time.Now()
 	if _, err := Download(server.URL+"/stalled", 1000, always); err == nil || errors.Is(err, ErrCanceled) {
 		t.Errorf("stalled download returned %v", err)
 	}
