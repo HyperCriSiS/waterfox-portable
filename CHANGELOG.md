@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-* The launcher can update itself. On the first start it asks once whether to enable this; the answer is kept in `data\launcher-selfupdate.txt` and can be changed there (`on` or `off`). When enabled, the update notice offers to download and install the new launcher. Only a launcher with a valid signature for its release is installed, otherwise the release page is offered as before.
+* The launcher can update itself. On the first start it asks once whether to enable this; the answer is kept as `self_update` in `waterfox-portable.yml` and can be changed there (`true` or `false`). When enabled, the update notice offers to download and install the new launcher. Only a launcher with a valid signature for its release is installed, otherwise the release page is offered as before.
 * Sign the launcher of every release (`waterfox-portable-win64.exe.sig`) and check that signature again before publication.
 * List launcher changes that wait under "Unreleased" in the changelog entry of the release that ships them.
 

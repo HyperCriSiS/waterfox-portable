@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/portapps/portapps/v3/pkg/log"
+	"github.com/portapps/portapps/v3/pkg/mutex"
 	"github.com/portapps/portapps/v3/pkg/win"
 	"github.com/portapps/waterfox-portable/internal/selfupdate"
 	"github.com/portapps/waterfox-portable/internal/version"
@@ -42,25 +43,44 @@ func ask(text string) bool {
 	return answer == win.MsgBoxSelectYes
 }
 
+// selfUpdateChoice reads the user's choice from the launcher configuration.
+func selfUpdateChoice(configFile string) *bool {
+	config, _ := os.ReadFile(configFile)
+	return selfupdate.Choice(config)
+}
+
 // selfUpdateEnabled reads the user's choice and asks for it on the first
-// start. The file is created with "off" before the question appears and only
-// its creator asks, so the question can never come twice.
+// start. Several launchers can start at once: only one asks, and it stores
+// "false" before the question appears, so the question can never come twice.
 func selfUpdateEnabled() bool {
 	if runtime.GOARCH != "amd64" {
 		return false
 	}
-	choiceFile := filepath.Join(app.DataPath, "launcher-selfupdate.txt")
-	file, err := os.OpenFile(choiceFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
-	if err != nil {
-		choice, _ := os.ReadFile(choiceFile)
-		return strings.EqualFold(strings.TrimSpace(strings.TrimPrefix(string(choice), "\ufeff")), "on")
+	configFile := filepath.Join(app.RootPath, app.ID+".yml")
+	if choice := selfUpdateChoice(configFile); choice != nil {
+		return *choice
 	}
-	_, err = file.WriteString("off")
-	if file.Close() != nil || err != nil {
+	mu, err := mutex.Create(app.ID + "-self-update")
+	if err != nil {
 		return false
 	}
-	return ask("The portable launcher can update itself. When a new launcher is released, it asks first, then downloads the signed file from GitHub and replaces the launcher executable. Waterfox itself updates on its own either way.\n\nEnable launcher self-update?\n\nTo change this later, write on or off into data\\launcher-selfupdate.txt.") &&
-		os.WriteFile(choiceFile, []byte("on"), 0644) == nil
+	defer mutex.Release(mu)
+	if choice := selfUpdateChoice(configFile); choice != nil {
+		return *choice
+	}
+	store := func(enabled bool) bool {
+		config, err := os.ReadFile(configFile)
+		if err != nil && !os.IsNotExist(err) {
+			return false
+		}
+		if config, err = selfupdate.SetChoice(config, enabled); err != nil {
+			return false
+		}
+		return os.WriteFile(configFile, config, 0644) == nil
+	}
+	return store(false) &&
+		ask(fmt.Sprintf("The portable launcher can update itself. When a new launcher is released, it asks first, then downloads the signed file from GitHub and replaces the launcher executable. Waterfox itself updates on its own either way.\n\nEnable launcher self-update?\n\nTo change this later, set self_update to true or false in %s.yml.", app.ID)) &&
+		store(true)
 }
 
 func download(client *http.Client, address string, limit int64) ([]byte, error) {

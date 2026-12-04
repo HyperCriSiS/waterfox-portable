@@ -28,6 +28,8 @@ type config struct {
 	Profile           string `yaml:"profile" mapstructure:"profile"`
 	MultipleInstances bool   `yaml:"multiple_instances" mapstructure:"multiple_instances"`
 	Cleanup           bool   `yaml:"cleanup" mapstructure:"cleanup"`
+	// Read from the file itself, where a missing value means "not asked yet".
+	SelfUpdate bool `yaml:"self_update" mapstructure:"self_update"`
 }
 
 var (
