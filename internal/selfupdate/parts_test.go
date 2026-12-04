@@ -31,6 +31,17 @@ func TestDownloadInParts(t *testing.T) {
 			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(file[:1000]))
 		case "/moved":
 			http.Redirect(w, r, "/parts", http.StatusFound)
+		case "/flaky":
+			// Serves the middle part badly and everything else well.
+			if r.Header.Get("Range") == "bytes=1048578-2097155" {
+				http.Error(w, "busy", http.StatusServiceUnavailable)
+				return
+			}
+			http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(file))
+		case "/huge":
+			w.Header().Set("Content-Range", "bytes 0-0/4611686018427387904")
+			w.WriteHeader(http.StatusPartialContent)
+			w.Write(file[:1])
 		case "/liar":
 			// Promises parts and then sends the whole file.
 			if r.Header.Get("Range") == "bytes=0-0" {
@@ -74,7 +85,18 @@ func TestDownloadInParts(t *testing.T) {
 	if _, err := Download(server.URL+"/parts", 2<<20, always); err == nil {
 		t.Error("file above the limit accepted")
 	}
-	if _, err := Download(server.URL+"/liar", 64<<20, always); err == nil {
-		t.Error("whole file accepted as a part")
+	// What fails in parts is fetched again in one piece.
+	for _, path := range []string{"/flaky", "/liar"} {
+		if content, err := Download(server.URL+path, 64<<20, always); err != nil || !bytes.Equal(content, file) {
+			t.Errorf("%s: %d bytes, %v", path, len(content), err)
+		}
+	}
+	ranges = nil
+	if _, err := Download(server.URL+"/huge", 64<<20, always); err == nil {
+		t.Error("file of an absurd size accepted")
+	}
+	ranges = nil
+	if _, err := Download(server.URL+"/parts", 2<<20, always); err == nil || len(ranges) != 2 {
+		t.Errorf("file above the limit: %v after requests %q", err, ranges)
 	}
 }
