@@ -38,7 +38,7 @@ Waterfox checks for updates itself and updates the files in the `app` folder. Th
 
 The launcher (`waterfox-portable.exe`) changes rarely. When a release brings a newer launcher, it tells you once at startup. Releases that only bring a new Waterfox version stay silent.
 
-On its first start the launcher asks once whether it may update itself:
+On its first start the launcher asks whether it may update itself. Cancel leaves the question open, and the next start asks again:
 
 | Your answer | What a launcher update looks like |
 |---|---|

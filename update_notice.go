@@ -33,14 +33,16 @@ var signingKey []byte
 
 const launcherDownload = "https://github.com/HyperCriSiS/waterfox-portable/releases/download/%s/waterfox-portable-win64.exe"
 
-func ask(text string) bool {
-	answer, err := win.MsgBox(fmt.Sprintf("%s portable", app.Name), text,
-		win.MsgBoxBtnYesNo|win.MsgBoxIconInformation|win.MsgBoxTopMost)
+// ask returns the pressed button. Cancel, also by closing the dialog, leaves
+// the question open: the next start asks again.
+func ask(text string) int {
+	answer, err := win.MsgBox(fmt.Sprintf("%s portable", app.Name), text+"\n\nCancel asks again at the next start.",
+		win.MsgBoxBtnYesNoCancel|win.MsgBoxIconInformation|win.MsgBoxTopMost)
 	if err != nil {
 		log.Error().Err(err).Msg("Cannot create dialog box")
-		return false
+		return win.MsgBoxSelectCancel
 	}
-	return answer == win.MsgBoxSelectYes
+	return answer
 }
 
 // selfUpdateChoice reads the user's choice from the launcher configuration.
@@ -50,8 +52,7 @@ func selfUpdateChoice(configFile string) *bool {
 }
 
 // selfUpdateEnabled reads the user's choice and asks for it on the first
-// start. Several launchers can start at once: only one asks, and it stores
-// "false" before the question appears, so the question can never come twice.
+// start. Several launchers can start at once: only one of them asks.
 func selfUpdateEnabled() bool {
 	if runtime.GOARCH != "amd64" {
 		return false
@@ -68,19 +69,36 @@ func selfUpdateEnabled() bool {
 	if choice := selfUpdateChoice(configFile); choice != nil {
 		return *choice
 	}
-	store := func(enabled bool) bool {
-		config, err := os.ReadFile(configFile)
-		if err != nil && !os.IsNotExist(err) {
-			return false
+	// Ask only when the answer can be kept.
+	config, err := os.ReadFile(configFile)
+	if err == nil {
+		var file *os.File
+		if file, err = os.OpenFile(configFile, os.O_WRONLY, 0); err == nil {
+			file.Close()
+			_, err = selfupdate.SetChoice(config, false)
 		}
-		if config, err = selfupdate.SetChoice(config, enabled); err != nil {
-			return false
-		}
-		return os.WriteFile(configFile, config, 0644) == nil
 	}
-	return store(false) &&
-		ask(fmt.Sprintf("The portable launcher can update itself. When a new launcher is released, it asks first, then downloads the signed file from GitHub and replaces the launcher executable. Waterfox itself updates on its own either way.\n\nEnable launcher self-update?\n\nTo change this later, set self_update to true or false in %s.yml.", app.ID)) &&
-		store(true)
+	if err != nil && !os.IsNotExist(err) {
+		log.Error().Err(err).Msg("Cannot keep the self-update choice")
+		return false
+	}
+	answer := ask(fmt.Sprintf("The portable launcher can update itself. When a new launcher is released, it asks first, then downloads the signed file from GitHub and replaces the launcher executable. Waterfox itself updates on its own either way.\n\nEnable launcher self-update?\n\nTo change this later, set self_update to true or false in %s.yml.", app.ID))
+	if answer == win.MsgBoxSelectCancel {
+		return false
+	}
+	enabled := answer == win.MsgBoxSelectYes
+	// Written beside the file and moved into place, so a crash cannot leave
+	// half a configuration.
+	if config, err = selfupdate.SetChoice(config, enabled); err == nil {
+		if err = os.WriteFile(configFile+".new", config, 0644); err == nil {
+			err = os.Rename(configFile+".new", configFile)
+		}
+	}
+	if err != nil {
+		log.Error().Err(err).Msg("Cannot keep the self-update choice")
+		return false
+	}
+	return enabled
 }
 
 func download(client *http.Client, address string, limit int64) ([]byte, error) {
@@ -170,9 +188,17 @@ func notifyLauncherUpdate() (page []string, restart bool) {
 	}
 
 	available := fmt.Sprintf("A new portable launcher is available (%s, you have %s). Waterfox itself keeps updating on its own; this update is for the portable launcher.\n\n", latest, current)
-	question := available + "Replace only the launcher executable. Keep your app and data folders.\n\nOpen the release page?"
+	question := available + "Replace only the launcher executable. Keep your app and data folders.\n\nOpen the release page?\n\nNo skips this version."
+	// On Cancel today's check is forgotten, so the next start asks again.
+	decide := func(text string) bool {
+		answer := ask(text)
+		if answer == win.MsgBoxSelectCancel {
+			os.Remove(seenFile)
+		}
+		return answer == win.MsgBoxSelectYes
+	}
 	if selfUpdate {
-		if !ask(available + "Download and install it now?") {
+		if !decide(available + "Download and install it now?\n\nNo skips this version.") {
 			return nil, false
 		}
 		err := updateLauncher(release.TagName)
@@ -182,9 +208,9 @@ func notifyLauncherUpdate() (page []string, restart bool) {
 		log.Error().Err(err).Msg("Cannot update the launcher")
 		// Offer this version again at the next daily check.
 		os.WriteFile(seenFile, seen, 0644)
-		question = "The launcher could not update itself. Replace the launcher executable by hand and keep your app and data folders.\n\nOpen the release page?"
+		question = "The launcher could not update itself. Replace the launcher executable by hand and keep your app and data folders.\n\nOpen the release page?\n\nNo skips this version."
 	}
-	if ask(question) && strings.HasPrefix(release.HTMLURL, "https://github.com/") {
+	if decide(question) && strings.HasPrefix(release.HTMLURL, "https://github.com/") {
 		return []string{release.HTMLURL}, false
 	}
 	return nil, false
