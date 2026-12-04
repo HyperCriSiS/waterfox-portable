@@ -42,7 +42,7 @@ On its first start the launcher asks whether it may update itself. Cancel leaves
 
 | Your answer | What a launcher update looks like |
 |---|---|
-| Yes | The notice offers to install the update. The launcher downloads the new executable from the release, checks its signature and replaces itself. If anything fails, the old launcher stays and offers the release page instead. |
+| Yes | The notice offers to install the update. The launcher downloads the new executable from the release and shows the progress in a window with a cancel button. It checks the signature and replaces itself. If anything fails, the old launcher stays and offers the release page instead. |
 | No (default) | The notice links to the release page. Download `waterfox-portable-win64.exe`, close Waterfox, rename the file to `waterfox-portable.exe` and replace the launcher with it. Keep your `app` and `data` folders. |
 
 The launcher never downloads anything without your click. The answer is stored as `self_update` in the `app` section of `waterfox-portable.yml`, next to the other launcher settings. To change it later, set it to `true` or `false` there.

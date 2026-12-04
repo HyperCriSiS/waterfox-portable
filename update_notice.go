@@ -3,8 +3,8 @@ package main
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -101,32 +101,20 @@ func selfUpdateEnabled() bool {
 	return enabled
 }
 
-func download(client *http.Client, address string, limit int64) ([]byte, error) {
-	resp, err := client.Get(address)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s: %s", address, resp.Status)
-	}
-	content, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err == nil && int64(len(content)) > limit {
-		err = fmt.Errorf("%s: larger than %d bytes", address, limit)
-	}
-	return content, err
-}
-
 // updateLauncher replaces the running executable with the launcher of the
 // release tag. Nothing is replaced unless its signature matches.
 func updateLauncher(tag string) error {
-	client := &http.Client{Timeout: time.Minute}
+	// The progress window belongs to the thread that created it.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	window := showProgress(fmt.Sprintf("%s portable", app.Name), "Downloading the new launcher")
 	address := fmt.Sprintf(launcherDownload, url.PathEscape(tag))
-	exe, err := download(client, address, 64<<20)
-	if err != nil {
-		return err
+	exe, err := selfupdate.Download(address, 64<<20, window.update)
+	var signature []byte
+	if err == nil {
+		signature, err = selfupdate.Download(address+".sig", 1024, func(int64, int64) bool { return true })
 	}
-	signature, err := download(client, address+".sig", 1024)
+	window.close()
 	if err != nil {
 		return err
 	}
@@ -206,9 +194,13 @@ func notifyLauncherUpdate() (page []string, restart bool) {
 			return nil, true
 		}
 		log.Error().Err(err).Msg("Cannot update the launcher")
+		if errors.Is(err, selfupdate.ErrCanceled) {
+			os.Remove(seenFile)
+			return nil, false
+		}
 		// Offer this version again at the next daily check.
 		os.WriteFile(seenFile, seen, 0644)
-		question = "The launcher could not update itself. Replace the launcher executable by hand and keep your app and data folders.\n\nOpen the release page?\n\nNo skips this version."
+		question = "The launcher could not update itself. Replace the launcher executable by hand and keep your app and data folders.\n\nOpen the release page?\n\nNo asks again tomorrow."
 	}
 	if decide(question) && strings.HasPrefix(release.HTMLURL, "https://github.com/") {
 		return []string{release.HTMLURL}, false

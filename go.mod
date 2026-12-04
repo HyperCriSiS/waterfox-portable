@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/Jeffail/gabs v1.4.0
+	github.com/go-ole/go-ole v1.3.0
 	github.com/pierrec/lz4/v3 v3.3.6
 	github.com/pkg/errors v0.9.1
 	github.com/portapps/portapps/v3 v3.19.0
@@ -12,7 +13,6 @@ require (
 
 require (
 	github.com/akavel/rsrc v0.10.2 // indirect
-	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
 	github.com/ilya1st/rotatewriter v0.0.0-20171126183947-3df0c1a3ed6d // indirect
 	github.com/josephspurrier/goversioninfo v1.7.0 // indirect
