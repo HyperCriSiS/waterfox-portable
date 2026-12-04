@@ -3,7 +3,8 @@
 ## Unreleased
 
 * The launcher can update itself. On the first start it asks whether to enable this, and Cancel postpones the question to the next start; the answer is kept as `self_update` in `waterfox-portable.yml` and can be changed there (`true` or `false`). When enabled, the update notice offers to download and install the new launcher and shows the progress of the download, which can be canceled. The download uses up to three connections when the server serves parts of a file. Only a launcher with a valid signature for its release is installed, otherwise the release page is offered as before. The update notice has the same three answers: Yes, No to skip the version, Cancel to be asked again at the next start.
-* Sign the launcher of every release (`waterfox-portable-win64.exe.sig`) and check that signature again before publication.
+* Publish the launcher of a release as `waterfox-portable.exe`, so a manual update needs no renaming.
+* Sign the launcher of every release (`waterfox-portable.exe.sig`) and check that signature again before publication.
 * List launcher changes that wait under "Unreleased" in the changelog entry of the release that ships them.
 
 ## 1.0.3-5 (2026-11-23)

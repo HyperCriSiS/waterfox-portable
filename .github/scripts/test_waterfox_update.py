@@ -41,7 +41,7 @@ class UpdateTests(unittest.TestCase):
 
     def test_wrong_artifact_identity_or_manifest_fails(self):
         tag, browser, sha = '1.0.1-3', '6.7.7', 'a' * 40
-        names = ['checksums.txt', f'WaterfoxSetup-{browser}.exe', f'waterfox-portable-win64-{tag}-setup.exe', f'waterfox-portable-win64-{tag}.7z', 'waterfox-portable-win64.exe']
+        names = ['checksums.txt', f'WaterfoxSetup-{browser}.exe', f'waterfox-portable-win64-{tag}-setup.exe', f'waterfox-portable-win64-{tag}.7z', 'waterfox-portable.exe']
         proof = dict(tag=tag, browser=browser, sha=sha, hashes={name: 'b' * 64 for name in names})
         update.validate_proof(proof, sha, tag, browser)
         for field in ['sha', 'tag', 'browser']:
@@ -171,9 +171,23 @@ class UpdateTests(unittest.TestCase):
             finally:
                 os.chdir(previous)
 
+    def test_built_launcher_gets_its_published_name(self):
+        end = bytes([13, 10])
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            (folder / update.BUILT).write_bytes(b'launcher')
+            (folder / 'checksums.txt').write_bytes(b'aa  waterfox-portable-win64-1.0.1-3.7z' + end + b'bb  waterfox-portable-win64.exe' + end)
+            update.rename(folder)
+            self.assertEqual({path.name for path in folder.iterdir()}, {'checksums.txt', update.LAUNCHER})
+            self.assertEqual((folder / update.LAUNCHER).read_bytes(), b'launcher')
+            self.assertEqual((folder / 'checksums.txt').read_bytes(), b'aa  waterfox-portable-win64-1.0.1-3.7z' + end + b'bb  waterfox-portable.exe' + end)
+            # Never twice, and never over a file that is already there.
+            with self.assertRaisesRegex(ValueError, 'Unexpected launcher artifact'):
+                update.rename(folder)
+
     def publish_fixture(self, state='merged', mutate=None, raises=None):
         sha, tag, browser = 'c' * 40, '1.0.1-3', '6.7.7'
-        names = ['checksums.txt', f'WaterfoxSetup-{browser}.exe', f'waterfox-portable-win64-{tag}-setup.exe', f'waterfox-portable-win64-{tag}.7z', 'waterfox-portable-win64.exe']
+        names = ['checksums.txt', f'WaterfoxSetup-{browser}.exe', f'waterfox-portable-win64-{tag}-setup.exe', f'waterfox-portable-win64-{tag}.7z', 'waterfox-portable.exe']
         proof = dict(sha=sha, tag=tag, browser=browser, hashes={name: 'd' * 64 for name in names})
         pr = dict(number=7, state='closed' if state == 'merged' else state, merged_at='now' if state == 'merged' else None, merge_commit_sha='e' * 40,
                   mergeable=True, head={'sha': sha}, base={'ref': 'master', 'repo': {'full_name': 'owner/repo'}})

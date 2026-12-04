@@ -31,7 +31,7 @@ var buildProperties string
 //go:embed launcher-signing-key.pub
 var signingKey []byte
 
-const launcherDownload = "https://github.com/HyperCriSiS/waterfox-portable/releases/download/%s/waterfox-portable-win64.exe"
+const launcherDownload = "https://github.com/HyperCriSiS/waterfox-portable/releases/download/%s/waterfox-portable.exe"
 
 // ask returns the pressed button. Cancel, also by closing the dialog, leaves
 // the question open: the next start asks again.
@@ -181,11 +181,12 @@ func notifyLauncherUpdate() (page []string, restart bool) {
 
 	available := fmt.Sprintf("A new portable launcher is available (%s, you have %s). Waterfox itself keeps updating on its own; this update is for the portable launcher.\n\n", latest, current)
 	// Whatever package was installed, only the launcher executable is replaced.
+	// It may have been renamed.
 	name := "waterfox-portable.exe"
 	if exe, err := os.Executable(); err == nil {
 		name = filepath.Base(exe)
 	}
-	manual := fmt.Sprintf("download waterfox-portable-win64.exe from the release page, close Waterfox, rename the file to %s and replace the launcher with it. Keep your app and data folders.", name)
+	manual := fmt.Sprintf("download waterfox-portable.exe from the release page, close Waterfox and replace %s with it. Keep your app and data folders.", name)
 	question := available + "To update, " + manual + "\n\nOpen the release page?\n\nNo skips this version."
 	// On Cancel today's check is forgotten, so the next start asks again.
 	decide := func(text string) bool {

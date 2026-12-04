@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 if ($Tag -notmatch '^\d+\.\d+\.\d+-\d+$' -or $Browser -notmatch '^\d+\.\d+\.\d+(?:\.\d+)?$' -or $CandidateSha -notmatch '^[a-f0-9]{40}$') { throw 'Invalid verification input' }
 $root = (Resolve-Path -LiteralPath $ArtifactDir).Path
-$expected = @('checksums.txt', "WaterfoxSetup-$Browser.exe", "waterfox-portable-win64-$Tag-setup.exe", "waterfox-portable-win64-$Tag.7z", 'waterfox-portable-win64.exe')
+$expected = @('checksums.txt', "WaterfoxSetup-$Browser.exe", "waterfox-portable-win64-$Tag-setup.exe", "waterfox-portable-win64-$Tag.7z", 'waterfox-portable.exe')
 $actual = @(Get-ChildItem -LiteralPath $root -Force)
 if ($actual.Where({ $_.PSIsContainer }).Count -or (Compare-Object ($actual.Name | Sort-Object) ($expected | Sort-Object))) { throw 'Unexpected artifact contents' }
 $hashes = @{}
@@ -48,7 +48,7 @@ $rootNames = @(Get-ChildItem -LiteralPath $package -Force | Select-Object -Expan
 if (Compare-Object ($rootNames | Sort-Object) (@('app', 'CHANGELOG.md', 'README.md', 'portapp.json', 'waterfox-portable.exe') | Sort-Object)) { throw 'Unexpected portable package root' }
 $metadata = Get-Content (Join-Path $package 'portapp.json') -Raw | ConvertFrom-Json
 if ("$($metadata.version)-$($metadata.release)" -ne $Tag) { throw 'Incorrect packaged version' }
-if ((Get-FileHash (Join-Path $package 'waterfox-portable.exe')).Hash.ToLowerInvariant() -ne $hashes['waterfox-portable-win64.exe']) { throw 'Launcher identity mismatch' }
+if ((Get-FileHash (Join-Path $package 'waterfox-portable.exe')).Hash.ToLowerInvariant() -ne $hashes['waterfox-portable.exe']) { throw 'Launcher identity mismatch' }
 Assert-Publisher (Join-Path $package 'app/waterfox.exe')
 # The archive must contain the browser extracted from this signed installer, not another download.
 foreach ($file in Get-ChildItem (Join-Path $package 'app') -Recurse -File) {

@@ -11,7 +11,10 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-LAUNCHER = 'waterfox-portable-win64.exe'
+# The portapps build names the launcher after its platform. It is published under the name it
+# has in the package, so a manual update needs no renaming.
+BUILT = 'waterfox-portable-win64.exe'
+LAUNCHER = 'waterfox-portable.exe'
 SIGNATURE = LAUNCHER + '.sig'
 # The launcher embeds this key and installs only a self-update signed with its private half.
 PUBLIC_KEY = Path(__file__).resolve().parents[2] / 'launcher-signing-key.pub'
@@ -114,6 +117,20 @@ def verify_signature(proof, signature, message_bytes=None):
                             '-in', str(message), '-sigfile', str(raw)], check=True)
         except (ValueError, subprocess.CalledProcessError):
             raise ValueError('Launcher signature does not match') from None
+
+
+def rename(folder):
+    """Give the built launcher its published name, in the folder and in its checksum list.
+
+    Verification and staging both start from the build artifact and change the same bytes,
+    so the verified hashes describe exactly what is published.
+    """
+    entry = b'  ' + BUILT.encode()
+    listed = (folder / 'checksums.txt').read_bytes()
+    if not (folder / BUILT).is_file() or (folder / LAUNCHER).exists() or listed.count(entry) != 1:
+        raise ValueError('Unexpected launcher artifact')
+    (folder / BUILT).rename(folder / LAUNCHER)
+    (folder / 'checksums.txt').write_bytes(listed.replace(entry, b'  ' + LAUNCHER.encode()))
 
 
 def sign():
@@ -231,6 +248,7 @@ def draft():
     proof = json.loads(Path('verified/verification.json').read_text())
     validate_proof(proof, sha, tag, browser)
     files = Path('release')
+    rename(files)
     signature = Path('signature', SIGNATURE)
     verify_signature(proof, signature.read_text())
     import hashlib
@@ -385,4 +403,4 @@ def publish():
 
 if __name__ == '__main__':
     import sys
-    {'prepare': prepare, 'sign': sign, 'propose': propose, 'publish': publish}[sys.argv[1]]()
+    {'prepare': prepare, 'rename': lambda: rename(Path(sys.argv[2])), 'sign': sign, 'propose': propose, 'publish': publish}[sys.argv[1]]()
