@@ -180,7 +180,13 @@ func notifyLauncherUpdate() (page []string, restart bool) {
 	}
 
 	available := fmt.Sprintf("A new portable launcher is available (%s, you have %s). Waterfox itself keeps updating on its own; this update is for the portable launcher.\n\n", latest, current)
-	question := available + "Replace only the launcher executable. Keep your app and data folders.\n\nOpen the release page?\n\nNo skips this version."
+	// Whatever package was installed, only the launcher executable is replaced.
+	name := "waterfox-portable.exe"
+	if exe, err := os.Executable(); err == nil {
+		name = filepath.Base(exe)
+	}
+	manual := fmt.Sprintf("download waterfox-portable-win64.exe from the release page, close Waterfox, rename the file to %s and replace the launcher with it. Keep your app and data folders.", name)
+	question := available + "To update, " + manual + "\n\nOpen the release page?\n\nNo skips this version."
 	// On Cancel today's check is forgotten, so the next start asks again.
 	decide := func(text string) bool {
 		answer := ask(text)
@@ -204,7 +210,7 @@ func notifyLauncherUpdate() (page []string, restart bool) {
 		}
 		// Offer this version again at the next daily check.
 		os.WriteFile(seenFile, seen, 0644)
-		question = "The launcher could not update itself. Replace the launcher executable by hand and keep your app and data folders.\n\nOpen the release page?\n\nNo asks again tomorrow."
+		question = "The launcher could not update itself. To update by hand, " + manual + "\n\nOpen the release page?\n\nNo asks again tomorrow."
 	}
 	if decide(question) && strings.HasPrefix(release.HTMLURL, "https://github.com/") {
 		return []string{release.HTMLURL}, false
