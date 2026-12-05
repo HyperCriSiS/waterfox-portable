@@ -1,8 +1,22 @@
 # Changelog
 
+## Unreleased
+
+* The launcher can update itself. On the first start it asks whether to enable this, and Cancel postpones the question to the next start; the answer is kept as `self_update` in `waterfox-portable.yml` and can be changed there (`true` or `false`). When enabled, the update notice offers to download and install the new launcher and shows the progress of the download, which can be canceled. The download uses up to three connections when the server serves parts of a file. Only a launcher with a valid signature for its release is installed, otherwise the release page is offered as before. The update notice has the same three answers: Yes, No to skip the version, Cancel to be asked again at the next start.
+* Publish the launcher of a release as `waterfox-portable.exe`, so a manual update needs no renaming.
+* Sign the launcher of every release (`waterfox-portable.exe.sig`) and check that signature again before publication.
+* List launcher changes that wait under "Unreleased" in the changelog entry of the release that ships them.
+
 ## 1.0.3-5 (2026-11-23)
 
-* Waterfox bootstrap: 6.7.9. Launcher code and privacy defaults are unchanged.
+* Waterfox bootstrap: 6.7.9.
+* Compare launcher updates with the version built into the executable instead of portapp.json, and always check this fork.
+* Check for launcher updates at most once a day, never on starts with arguments, and open the release page in the portable browser.
+
+## 1.0.2-4 (2026-11-18)
+
+* Show a one-time notice with a link to the release page when a newer portable launcher is published. Releases that only update Waterfox do not trigger it, since Waterfox updates itself.
+* Close addonStartup.json.lz4 after reading it. The open handle kept Waterfox from saving add-on state while the launcher ran, so add-ons showed as disabled after a restart.
 
 ## 1.0.1-4 (2026-11-07)
 
@@ -10,14 +24,7 @@
 
 ## 1.0.1-3 (2026-10-27)
 
-* Waterfox bootstrap: 6.7.7. Launcher code and privacy defaults are unchanged.
-
-## Unreleased
-
-* Compare launcher updates with the version built into the executable instead of portapp.json, and always check this fork.
-* Check for launcher updates at most once a day, never on starts with arguments, and open the release page in the portable browser.
-* Show a one-time notice with a link to the release page when a newer portable launcher is published. Releases that only update Waterfox do not trigger it, since Waterfox updates itself.
-* Close addonStartup.json.lz4 after reading it. The open handle kept Waterfox from saving add-on state while the launcher ran, so add-ons showed as disabled after a restart.
+* Waterfox bootstrap: 6.7.7.
 * Automatically create and merge only verified Waterfox update PRs, then publish the exact tested release files; never approve reviews or bypass branch rules.
 * Add daily stable Waterfox checks with signature/provenance verification, fresh/existing profile smoke tests and draft-only release candidates.
 * Require a verified automation run, merged candidate PR and unchanged release assets for manual publication.

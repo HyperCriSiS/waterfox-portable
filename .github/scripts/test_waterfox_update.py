@@ -2,6 +2,8 @@ import copy
 import base64
 import json
 import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -39,7 +41,7 @@ class UpdateTests(unittest.TestCase):
 
     def test_wrong_artifact_identity_or_manifest_fails(self):
         tag, browser, sha = '1.0.1-3', '6.7.7', 'a' * 40
-        names = ['checksums.txt', f'WaterfoxSetup-{browser}.exe', f'waterfox-portable-win64-{tag}-setup.exe', f'waterfox-portable-win64-{tag}.7z', 'waterfox-portable-win64.exe']
+        names = ['checksums.txt', f'WaterfoxSetup-{browser}.exe', f'waterfox-portable-win64-{tag}-setup.exe', f'waterfox-portable-win64-{tag}.7z', 'waterfox-portable.exe']
         proof = dict(tag=tag, browser=browser, sha=sha, hashes={name: 'b' * 64 for name in names})
         update.validate_proof(proof, sha, tag, browser)
         for field in ['sha', 'tag', 'browser']:
@@ -127,20 +129,81 @@ class UpdateTests(unittest.TestCase):
             finally:
                 os.chdir(previous)
 
+    def test_unreleased_changes_ship_with_the_release(self):
+        with patch.object(update.datetime, 'date') as date:
+            date.today.return_value.isoformat.return_value = '2026-01-02'
+            self.assertEqual(update.release_changelog('# Changelog\n\n## Unreleased\n\n* New launcher.\n\n## 1.0.1-2\n', '1.0.1-3', 'Waterfox bootstrap: 6.7.7'),
+                             '# Changelog\n\n## 1.0.1-3 (2026-01-02)\n\n* Waterfox bootstrap: 6.7.7.\n* New launcher.\n\n## 1.0.1-2\n')
+            self.assertEqual(update.release_changelog('# Changelog\n\n## 1.0.1-2\n', '1.0.1-3', 'Waterfox bootstrap: 6.7.7'),
+                             '# Changelog\n\n## 1.0.1-3 (2026-01-02)\n\n* Waterfox bootstrap: 6.7.7. Launcher code and privacy defaults are unchanged.\n\n## 1.0.1-2\n')
+
+    @unittest.skipUnless(shutil.which('openssl') and subprocess.run(['openssl', 'version'], capture_output=True, text=True).stdout.startswith('OpenSSL 3'), 'needs OpenSSL 3')
+    def test_launcher_is_signed_and_a_changed_one_is_rejected(self):
+        tag, browser = '1.0.1-3', '6.7.7'
+        names = ['checksums.txt', f'WaterfoxSetup-{browser}.exe', f'waterfox-portable-win64-{tag}-setup.exe', f'waterfox-portable-win64-{tag}.7z', update.LAUNCHER]
+        proof = dict(sha='c' * 40, tag=tag, browser=browser, hashes={name: 'd' * 64 for name in names})
+        with tempfile.TemporaryDirectory() as folder:
+            previous = Path.cwd()
+            try:
+                os.chdir(folder)
+                key = subprocess.run(['openssl', 'genpkey', '-algorithm', 'ed25519'], capture_output=True, text=True, check=True).stdout
+                subprocess.run(['openssl', 'pkey', '-pubout', '-out', 'public.pem'], input=key, text=True, check=True)
+                Path('verified').mkdir()
+                Path('verified/verification.json').write_text(json.dumps(proof))
+                with patch.dict(os.environ, LAUNCHER_SIGNING_KEY=key, CANDIDATE='false'), patch.object(update, 'PUBLIC_KEY', Path('public.pem').resolve()):
+                    update.sign()
+                    with self.assertRaisesRegex(ValueError, 'signature does not match'):
+                        update.verify_signature(proof, Path('signature', update.SIGNATURE).read_text())
+                    shutil.rmtree('signature')
+                with patch.dict(os.environ, LAUNCHER_SIGNING_KEY=key, CANDIDATE='true'), patch.object(update, 'PUBLIC_KEY', Path('public.pem').resolve()):
+                    update.sign()
+                    signature = Path('signature', update.SIGNATURE).read_text()
+                    update.verify_signature(proof, signature)
+                    for changed in (dict(proof, tag='1.0.1-4'), dict(proof, hashes=dict(proof['hashes'], **{update.LAUNCHER: 'e' * 64}))):
+                        with self.assertRaisesRegex(ValueError, 'signature does not match'):
+                            update.verify_signature(changed, signature)
+                subprocess.run(['openssl', 'genpkey', '-algorithm', 'ed25519', '-out', 'other.pem'], check=True)
+                subprocess.run(['openssl', 'pkey', '-in', 'other.pem', '-pubout', '-out', 'other-public.pem'], check=True)
+                shutil.rmtree('signature')
+                with patch.dict(os.environ, LAUNCHER_SIGNING_KEY=key, CANDIDATE='true'), patch.object(update, 'PUBLIC_KEY', Path('other-public.pem').resolve()), self.assertRaisesRegex(ValueError, 'signature does not match'):
+                    update.sign()
+                self.assertFalse(Path('signature').exists())
+            finally:
+                os.chdir(previous)
+
+    def test_built_launcher_gets_its_published_name(self):
+        end = bytes([13, 10])
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            (folder / update.BUILT).write_bytes(b'launcher')
+            (folder / 'checksums.txt').write_bytes(b'aa  waterfox-portable-win64-1.0.1-3.7z' + end + b'bb  waterfox-portable-win64.exe' + end)
+            update.rename(folder)
+            self.assertEqual({path.name for path in folder.iterdir()}, {'checksums.txt', update.LAUNCHER})
+            self.assertEqual((folder / update.LAUNCHER).read_bytes(), b'launcher')
+            self.assertEqual((folder / 'checksums.txt').read_bytes(), b'aa  waterfox-portable-win64-1.0.1-3.7z' + end + b'bb  waterfox-portable.exe' + end)
+            # Never twice, and never over a file that is already there.
+            with self.assertRaisesRegex(ValueError, 'Unexpected launcher artifact'):
+                update.rename(folder)
+            # Only the line of the launcher itself counts.
+            (folder / update.LAUNCHER).rename(folder / update.BUILT)
+            (folder / 'checksums.txt').write_bytes(b'bb  waterfox-portable-win64.exe.sig' + end)
+            with self.assertRaisesRegex(ValueError, 'Unexpected launcher artifact'):
+                update.rename(folder)
+
     def publish_fixture(self, state='merged', mutate=None, raises=None):
         sha, tag, browser = 'c' * 40, '1.0.1-3', '6.7.7'
-        names = ['checksums.txt', f'WaterfoxSetup-{browser}.exe', f'waterfox-portable-win64-{tag}-setup.exe', f'waterfox-portable-win64-{tag}.7z', 'waterfox-portable-win64.exe']
+        names = ['checksums.txt', f'WaterfoxSetup-{browser}.exe', f'waterfox-portable-win64-{tag}-setup.exe', f'waterfox-portable-win64-{tag}.7z', 'waterfox-portable.exe']
         proof = dict(sha=sha, tag=tag, browser=browser, hashes={name: 'd' * 64 for name in names})
         pr = dict(number=7, state='closed' if state == 'merged' else state, merged_at='now' if state == 'merged' else None, merge_commit_sha='e' * 40,
                   mergeable=True, head={'sha': sha}, base={'ref': 'master', 'repo': {'full_name': 'owner/repo'}})
         r = dict(run=dict(path='.github/workflows/daily-waterfox.yml', conclusion='success', head_branch='master', event='schedule', head_repository={'full_name': 'owner/repo'}, head_sha='a' * 40),
-                 jobs={'jobs': [dict(name=name, conclusion='success') for name in ('test', 'prepare', 'build / build', 'build / release', 'verify')]},
+                 jobs={'jobs': [dict(name=name, conclusion='success') for name in ('test', 'prepare', 'build / build', 'build / release', 'verify', 'sign')]},
                  candidate={'parents': [{'sha': 'a' * 40}], 'tree': {'sha': 'tree'}},
                  props={'content': base64.b64encode(update.update_properties(PROPS, browser, 3).encode()).decode()},
-                 releases=[dict(id=123, tag_name=tag, draft=True, target_commitish=sha, assets=[dict(name=name, state='uploaded', digest='sha256:' + 'd' * 64) for name in names])],
+                 releases=[dict(id=123, tag_name=tag, draft=True, target_commitish=sha, assets=[dict(name=name, state='uploaded', digest='sha256:' + 'd' * 64) for name in names + [update.SIGNATURE]])],
                  tag=HTTPError('test', 404, 'missing', {}, None),
                  pulls=[pr], mergeable=dict(pr), master={'object': {'sha': 'a' * 40}}, merge={'merged': True, 'sha': 'e' * 40},
-                 commit={'tree': {'sha': 'tree'}, 'parents': [{'sha': 'a' * 40}, {'sha': sha}]}, done={})
+                 commit={'tree': {'sha': 'tree'}, 'parents': [{'sha': 'a' * 40}, {'sha': sha}]}, done={}, signature='AAAA\n')
         if mutate:
             mutate(r)
         order = ['run', 'jobs', 'candidate', 'props', 'releases', 'tag', 'pulls'] + ([] if state == 'merged' else ['mergeable', 'master', 'merge']) + ['commit', 'done']
@@ -150,6 +213,8 @@ class UpdateTests(unittest.TestCase):
                 os.chdir(folder)
                 Path('verified').mkdir()
                 Path('verified/verification.json').write_text(json.dumps(proof))
+                Path('signature').mkdir()
+                Path('signature', update.SIGNATURE).write_text(r['signature'])
                 with patch.dict(os.environ, GITHUB_REPOSITORY='owner/repo', RELEASE_TAG=tag, BUILD_RUN_ID='123'), patch.object(update, 'api', side_effect=[r[key] for key in order]) as api, patch('subprocess.run'), patch('time.sleep'):
                     if raises:
                         with self.assertRaisesRegex(ValueError, raises):
@@ -199,6 +264,8 @@ class UpdateTests(unittest.TestCase):
             'Not the verified draft': lambda r: r['releases'][0].update(draft=False),
             'Not the verified draft release': lambda r: r['releases'][0].update(target_commitish='d' * 40),
             'asset set changed': lambda r: r['releases'][0]['assets'].pop(),
+            'Release asset set changed': lambda r: r['releases'][0]['assets'].pop(0),
+            'signature does not match': lambda r: r.update(signature='not base64'),
             'digest changed': lambda r: r['releases'][0]['assets'][0].update(digest='sha256:' + 'e' * 64),
             'No pull request identifies': lambda r: r['pulls'][0].update(head={'sha': 'd' * 40}),
             'No pull request identifies the exact': lambda r: r['pulls'][0].update(base={'ref': 'other', 'repo': {'full_name': 'owner/repo'}}),

@@ -32,7 +32,22 @@ Existing Portapps users can copy their `data` folder into the new folder to keep
 
 ## Updates
 
-Waterfox checks for updates itself and updates the files in the `app` folder. The profile in `data` stays untouched. A new portable package is only needed for launcher changes or a fresh installation.
+Waterfox checks for updates itself and updates the files in the `app` folder. The profile in `data` stays untouched. A new portable package is only needed for a fresh installation.
+
+### Launcher updates
+
+The launcher (`waterfox-portable.exe`) changes rarely. When a release brings a newer launcher, it tells you once at startup. Releases that only bring a new Waterfox version stay silent.
+
+On its first start the launcher asks whether it may update itself. Cancel leaves the question open, and the next start asks again:
+
+| Your answer | What a launcher update looks like |
+|---|---|
+| Yes | The notice offers to install the update. The launcher downloads the new executable from the release and shows the progress in a window with a cancel button. It checks the signature and replaces itself. If anything fails, the old launcher stays and offers the release page instead. |
+| No (default) | The notice links to the release page. Download `waterfox-portable.exe`, close Waterfox and replace the launcher with it. Keep your `app` and `data` folders. |
+
+The launcher never downloads anything without your click. The answer is stored as `self_update` in the `app` section of `waterfox-portable.yml`, next to the other launcher settings. To change it later, set it to `true` or `false` there.
+
+Every release carries a signature for its launcher (`waterfox-portable.exe.sig`). The self-update installs a launcher only if that signature matches the key built into your current launcher and the release it was offered for.
 
 The launcher has its own version (`app.version`), independent of the Waterfox version bundled into a new package (`waterfox.version`). Daily checks build and verify a new package for every stable Waterfox release; see [daily update and publication instructions](.github/DAILY-UPDATES.md).
 
