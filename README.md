@@ -3,11 +3,11 @@
 **Waterfox for Windows that runs from any folder or USB drive and keeps itself up to date with the built-in Waterfox updater.**
 
 <p>
-  <a href="https://github.com/HyperCriSiS/waterfox-portable/releases/latest"><img src="https://img.shields.io/github/release/HyperCriSiS/waterfox-portable.svg?style=flat-square" alt="GitHub release"></a>
-  <a href="https://github.com/HyperCriSiS/waterfox-portable/releases"><img src="https://img.shields.io/github/downloads/HyperCriSiS/waterfox-portable/total.svg?style=flat-square" alt="Total downloads"></a>
-  <a href="https://github.com/HyperCriSiS/waterfox-portable/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/HyperCriSiS/waterfox-portable/build.yml?branch=master&label=build&logo=github&style=flat-square" alt="Build Status"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%20x64-0078d4.svg?style=flat-square" alt="Windows x64">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg?style=flat-square" alt="MIT license"></a>
+  <a href="https://github.com/HyperCriSiS/waterfox-portable/releases/latest"><img src="https://img.shields.io/github/release/HyperCriSiS/waterfox-portable.svg" alt="GitHub release"></a>
+  <a href="https://github.com/HyperCriSiS/waterfox-portable/releases"><img src="https://img.shields.io/github/downloads/HyperCriSiS/waterfox-portable/total.svg" alt="Total downloads"></a>
+  <a href="https://github.com/HyperCriSiS/waterfox-portable/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/HyperCriSiS/waterfox-portable/build.yml?branch=master&label=build&logo=github" alt="Build Status"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20x64-0078d4.svg" alt="Windows x64">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="MIT license"></a>
 </p>
 
 This build is based on [Portapps Waterfox portable](https://github.com/portapps/waterfox-portable). Portapps disables the Waterfox updater, so every browser update needs a new portable package. This build keeps the portable layout and lets Waterfox update itself.
