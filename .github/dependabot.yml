@@ -15,6 +15,12 @@ updates:
       interval: "daily"
     cooldown:
       default-days: 7
+    # One PR for all actions: two PRs would change the same workflow file, and
+    # the token of update-agent cannot merge the second one.
+    groups:
+      github-actions:
+        patterns:
+          - "*"
     labels:
       - ":game_die: dependencies"
       - ":robot: bot"

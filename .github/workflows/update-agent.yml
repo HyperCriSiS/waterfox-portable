@@ -162,20 +162,30 @@ jobs:
             launcher code (the Go files, build.xml, res) gets a PR with the label
             ":hand: hold" and a stop as described under Rules; never merge it.
 
-            Dependency update (only after no candidate is open), major versions
-            included: it may change only go.mod and go.sum, or only pinned "uses:"
-            lines in .github/workflows. Read the release notes of every version
-            between the old and the new one for breaking changes; for an action,
-            compare them with how the workflows here use it (inputs, outputs,
-            defaults, permissions). When every check on its head commit passed,
-            merge with gh pr merge --squash --match-head-commit <sha>. Afterwards,
-            unless it changed only update-agent.yml or labels.yml, run
-            gh workflow run daily-waterfox -f verify_only=true and wait for green; if
-            it fails, open a revert PR (not for a workflow file, this token cannot
-            push one) and stop as described under Rules. A dependency update you do
-            not merge gets the label ":hand: hold", without a comment, and a stop as
-            described under Rules. That includes one GitHub refuses to merge because
-            master changed the same workflow file since.
+            Dependency update, major versions included (only after no candidate is
+            open):
+            1. Take only a PR listed above whose commits are all by dependabot[bot].
+               It may change only go.mod and go.sum, or only pinned "uses:" lines in
+               .github/workflows.
+            2. Read the release notes of every version between the old and the new
+               one for breaking changes. For an action or a reusable workflow, compare
+               them with how it is used here: inputs, outputs, defaults, permissions
+               and the job names .github/scripts/waterfox_update.py requires.
+            3. Every check on its head commit must have passed. Wait for checks that
+               still run and rerun canceled ones.
+            4. The full build and Windows verification must have passed on it too. A
+               PR that changes daily-waterfox.yml or manual-release.yml has it among
+               its checks as "verify". For any other, run gh workflow run
+               daily-waterfox --ref <its branch> -f verify_only=true and wait for
+               green, unless it changes only update-agent.yml or labels.yml.
+            5. Merge with gh pr merge --squash --match-head-commit <sha>, but only
+               while no daily-waterfox run is in progress and no candidate is open:
+               a candidate is lost when master changes. Otherwise leave the update
+               for the next run.
+            Any other update you do not merge stays open, without a comment or a
+            label: write it to $RUNNER_TEMP/needs-owner and go on with the next item.
+            That includes one GitHub refuses to merge because master changed the same
+            workflow file since.
 
             Upstream changed: first look for open PRs from upstream/* branches so
             nothing is proposed twice. Then git fetch
