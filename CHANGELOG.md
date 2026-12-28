@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.4-7 (2026-12-28)
+
+* Waterfox bootstrap: 6.7.11. Launcher code and privacy defaults are unchanged.
+
 ## 1.0.4-6 (2026-12-06)
 
 * Waterfox bootstrap: 6.7.10.
