@@ -78,6 +78,7 @@ jobs:
     uses: portapps/.github/.github/workflows/app-build.yml@e5160763f75f635b71a10d8162c004e7f88a1a87 # v1.4.1
     with:
       ant_version: '1.10.16'
+      go_version: '1.27'
       checkout_ref: ${{ needs.prepare.outputs.sha || github.sha }}
 
   verify:

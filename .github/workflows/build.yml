@@ -31,5 +31,6 @@ jobs:
     with:
       # Exact match uses the archive instead of the action's stale latest release.
       ant_version: '1.10.16'
+      go_version: '1.27'
     permissions:
       contents: write # required to create a GitHub release on push with a tag
